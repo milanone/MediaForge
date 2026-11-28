@@ -71,8 +71,8 @@ control the playback side, not a safe default otherwise.
 - "Check original FPS": counts the real (non-duplicated) frames on 5 short clips and compares them 
   with the declared rate (e.g. a 24 fps film stored as 30 fps); proposes the matching FPS limit,
   and also flags variable frame rate
-- Log panel text is selectable and copyable (mouse or Ctrl+C/Ctrl+A) while staying read-only; every label and check box
-  (warnings, results, stream lines) offers "Copy text" on right-click
+- Log panel text is selectable and copyable (mouse or Ctrl+C/Ctrl+A) while staying read-only; warnings and results can be
+  selected with the mouse too, and every label and check box (stream lines included) offers "Copy text" on right-click
 - Exact real video bitrate (from packet sizes, not an estimate) and two maintenance tools: fix
   the HEVC tag some players need for HEVC-in-MP4, and fix a stale/wrong bitrate tag
 - Audio-only mode for extracting/transcoding just the audio track

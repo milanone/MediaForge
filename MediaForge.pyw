@@ -3076,8 +3076,11 @@ def enable_text_copy(root) -> "tk.Menu":
         widget = event.widget
         if not isinstance(widget, tk.Misc):
             return
-        variable = str(widget.cget("textvariable"))
-        text = str(widget.getvar(variable) if variable else widget.cget("text"))
+        if isinstance(widget, SelectableLabel):
+            text = widget.text_to_copy()
+        else:
+            variable = str(widget.cget("textvariable"))
+            text = str(widget.getvar(variable) if variable else widget.cget("text"))
         if not text.strip():
             return
         menu.delete(0, "end")
@@ -3088,9 +3091,73 @@ def enable_text_copy(root) -> "tk.Menu":
             menu.grab_release()
 
     right_click = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
-    for cls in ("TLabel", "Label", "TCheckbutton"):
+    for cls in ("TLabel", "Label", "TCheckbutton", "SelectableLabel"):
         root.bind_class(cls, right_click, popup, add="+")
     return menu
+
+
+class SelectableLabel(tk.Text):
+    """A label whose text can be selected with the mouse and copied (Ctrl+C), for warnings and results. A read-only
+    Text that looks like a ttk.Label and takes the same configure(text=, foreground=) / cget("text") calls; it wraps to
+    its width and grows to the number of lines it needs."""
+
+    def __init__(self, master, text: str = "", foreground: str = ""):
+        style = ttk.Style(master)
+        super().__init__(master, width=1, height=1, wrap="word", relief="flat", borderwidth=0, highlightthickness=0,
+                         padx=0, pady=0, font="TkDefaultFont", cursor="xterm", insertwidth=0,   # no blinking caret
+                         background=style.lookup("TFrame", "background") or "SystemButtonFace")
+        self._text = ""
+        self.bindtags(self.bindtags() + ("SelectableLabel",))    # right-click "Copy text", see enable_text_copy
+        self.bind("<Key>", self._read_only)
+        for sequence in ("<<Paste>>", "<<Cut>>", "<<Clear>>", "<Button-2>" if sys.platform != "darwin" else "<<Undo>>"):
+            self.bind(sequence, lambda _e: "break")
+        self.bind("<Control-a>", self._select_all)
+        self.bind("<Configure>", lambda _e: self._fit_height())
+        self.configure(text=text, foreground=foreground)
+
+    def _read_only(self, event):
+        """Same rule as the log (_log_key_block): copy and navigation pass, typing does not."""
+        if event.state & 0x4 and event.keysym.lower() in ("c", "a", "insert"):
+            return None
+        if event.keysym in ("Left", "Right", "Up", "Down", "Home", "End"):
+            return None
+        return "break"
+
+    def _select_all(self, _event=None):
+        self.tag_add("sel", "1.0", "end-1c")
+        return "break"
+
+    def _fit_height(self):
+        if self.winfo_width() <= 20:          # not laid out yet: the wrapping is not known
+            lines = self._text.count("\n") + 1
+        else:
+            lines = self.count("1.0", "end", "displaylines")
+            lines = lines[0] if isinstance(lines, tuple) else lines
+        lines = max(1, lines or 1)
+        if int(tk.Text.cget(self, "height")) != lines:
+            tk.Text.configure(self, height=lines)
+
+    def configure(self, cnf=None, **kw):
+        kw.pop("wraplength", None)            # it wraps to its own width
+        text = kw.pop("text", None)
+        if "foreground" in kw and not kw["foreground"]:
+            kw["foreground"] = "black"
+        result = tk.Text.configure(self, cnf, **kw) if (cnf or kw) else None
+        if text is not None and str(text) != self._text:     # unchanged text keeps the user's selection
+            self._text = str(text)
+            self.delete("1.0", "end")
+            self.insert("1.0", self._text)
+            self._fit_height()
+        return result
+
+    config = configure
+
+    def cget(self, key):
+        return self._text if key == "text" else tk.Text.cget(self, key)
+
+    def text_to_copy(self) -> str:
+        """The selected part if there is one, otherwise everything."""
+        return self.get("sel.first", "sel.last") if self.tag_ranges("sel") else self._text
 
 
 class Tooltip:
@@ -3782,8 +3849,7 @@ class App(_BaseTk):
                 "CRF, resolution cap, filters) and shows the bitrate of each, the mean and the video size it predicts.\n"
                 "Only an estimate: at the same CRF the bitrate changes a lot between scenes, so look at min/max too.\n"
                 "Press again while it runs to cancel. Quality (CRF) mode only.")
-        self._lbl_predict = ttk.Label(self._frm_video_specific, text="", foreground="gray",
-                                      wraplength=900, justify="left")
+        self._lbl_predict = SelectableLabel(self._frm_video_specific, foreground="gray")
         self._lbl_predict.pack(fill="x", padx=12, pady=(0, 2))
 
         # Riga 2: look_ahead / FPS / risoluzione
@@ -3863,28 +3929,23 @@ class App(_BaseTk):
         # Riga 2d: avviso pixel non quadrati (compare solo se rilevati nel
         # file selezionato — vedi _mostra_stream/rileva_pixel_non_quadrati)
         self._frm_sar_avviso = ttk.Frame(self._frm_video_specific)
-        self._lbl_sar_avviso = ttk.Label(self._frm_sar_avviso, foreground="#cc6600")
+        self._lbl_sar_avviso = SelectableLabel(self._frm_sar_avviso, foreground="#cc6600")
         self._btn_sar_fix = ttk.Button(self._frm_sar_avviso, text="Fix: Deforma + Originale",
                                        command=self._correggi_sar)
         self._btn_sar_fix.pack(side="right", padx=(8, 0))
         self._lbl_sar_avviso.pack(side="left", fill="x", expand=True)
-        # wraplength = larghezza attuale della label: così il testo va a capo
-        # invece di spingere la finestra oltre la larghezza iniziale (si
-        # aggiorna da sola anche se la finestra viene poi ridimensionata).
-        self._lbl_sar_avviso.bind(
-            "<Configure>", lambda e: self._lbl_sar_avviso.configure(wraplength=max(200, e.width)))
+        # (SelectableLabel va a capo da sola alla propria larghezza, senza spingere
+        # la finestra oltre quella iniziale, anche se viene poi ridimensionata)
         # Non lo pack() subito: appare/scompare dinamicamente
 
         # Riga 2e: real frame rate of the selected file, measured by itself when the file is selected (see
         # _fps_auto_check): a warning with a button when the content has fewer real frames than declared, so
         # it is not forgotten to press "Check original FPS". Appears/disappears like the SAR warning.
         self._frm_fps_avviso = ttk.Frame(self._frm_video_specific)
-        self._lbl_fps_avviso = ttk.Label(self._frm_fps_avviso)
+        self._lbl_fps_avviso = SelectableLabel(self._frm_fps_avviso)
         self._btn_fps_avviso = ttk.Button(self._frm_fps_avviso)
         self._btn_fps_avviso.pack(side="right", padx=(8, 0))
         self._lbl_fps_avviso.pack(side="left", fill="x", expand=True)
-        self._lbl_fps_avviso.bind(
-            "<Configure>", lambda e: self._lbl_fps_avviso.configure(wraplength=max(200, e.width)))
         self._fps_auto_token = 0     # a result for a file that is no longer selected is dropped
         self._fps_auto_cache = {}    # str(path) -> (fps_contenuto, analizza_fps): measured once per file
 
@@ -3999,7 +4060,7 @@ class App(_BaseTk):
         ttk.Button(frm_cmd_inner, text="📋", width=3,
                    command=lambda: self.clipboard_clear() or self.clipboard_append(self._var_cmd.get())
                    ).pack(side="left", padx=(4,0))
-        self._lbl_cmd_warning = ttk.Label(frm_cmd, text="", foreground="#cc6600")
+        self._lbl_cmd_warning = SelectableLabel(frm_cmd, foreground="#cc6600")
         # Non lo pack() subito: appare solo quando c'è un avviso da mostrare
 
         # === Avvio ===
@@ -4087,7 +4148,7 @@ class App(_BaseTk):
         ttk.Button(frm_mux_cmd_inner, text="📋", width=3,
                    command=lambda: self.clipboard_clear() or self.clipboard_append(self._var_mux_cmd.get())
                    ).pack(side="left", padx=(4,0))
-        self._lbl_mux_cmd_warning = ttk.Label(self._frm_mux_cmd, text="", foreground="#cc6600")
+        self._lbl_mux_cmd_warning = SelectableLabel(self._frm_mux_cmd, foreground="#cc6600")
         # Non lo pack() subito: appare solo quando c'è un avviso da mostrare
 
         # === Avvio ===
@@ -4158,7 +4219,7 @@ class App(_BaseTk):
         ttk.Button(frm_cap_cmd_inner, text="📋", width=3,
                    command=lambda: self.clipboard_clear() or self.clipboard_append(self._var_cap_cmd.get())
                    ).pack(side="left", padx=(4,0))
-        self._lbl_cap_cmd_warning = ttk.Label(self._frm_cap_cmd, text="", foreground="#cc6600")
+        self._lbl_cap_cmd_warning = SelectableLabel(self._frm_cap_cmd, foreground="#cc6600")
         # Non lo pack() subito: appare solo quando c'è un avviso da mostrare
 
         # === Avvio ===

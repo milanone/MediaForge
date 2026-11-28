@@ -231,7 +231,10 @@ Chapter list editing, with import/export in OGM chapter format (`formatta_capito
 ### Copyable texts
 
 `enable_text_copy()` (called once in `App.__init__`) binds right-click -> "Copy text" on the classes `TLabel`, `Label` and
-`TCheckbutton`, so every window is covered: the author must be able to pass on any warning or result. New on-screen
+`TCheckbutton`, so every window is covered: the author must be able to pass on any warning or result. Warnings and results
+(command, mux and chapter warnings, SAR and FPS notices, Predict bitrate result) are `SelectableLabel`s: a read-only `tk.Text`
+that looks like a label (same `configure(text=, foreground=)` / `cget("text")`), selectable with the mouse + Ctrl+C, wraps to
+its width and fits its height; do not bind `<Configure>` on one without `add="+"`. New on-screen
 information should be a label (covered by itself) or a selectable widget, never text drawn only on a canvas.
 
 ### Log panel
