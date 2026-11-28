@@ -311,6 +311,41 @@ class PhoneVideo(unittest.TestCase):
         batch, _ = self.command(stream_map=None)
         self.assertEqual(batch[batch.index("-0:d") - 1], "-map")
 
+    def test_the_camera_tags_are_kept_in_mp4(self):
+        tags = {"format": {"tags": {"com.android.model": "Pixel 10 Pro XL", "creation_time": "2026-11-27T22:42:57Z"}}}
+        self.assertEqual(mf.phone_tag_args(tags, Path("b.mp4")), ["-movflags", "use_metadata_tags"])
+        self.assertEqual(mf.phone_tag_args(tags, Path("b.mkv")), [])                 # mkv keeps them anyway
+        self.assertEqual(mf.phone_tag_args({"format": {"tags": {"title": "x"}}}, Path("b.mp4")), [])
+        self.assertEqual(mf.phone_tag_args({}, Path("b.mp4")), [])
+        data = dict(self.data(), **tags)
+        opts = {"mode": "video", "output_ext": "mp4", "vcodec": "libx265", "quality": 22, "look_ahead": False,
+                "audio": "copy", "subs": "copy", "stream_map": [0, 1]}
+        self.assertIn("use_metadata_tags", mf.build_ffmpeg_cmd(Path("a.mp4"), Path("b.mp4"), opts, data))
+        self.assertNotIn("use_metadata_tags",
+                         mf.build_ffmpeg_cmd(Path("a.mp4"), Path("b.mp4"), dict(opts, pass_num=1, passlog="p",
+                                                                                bitrate_kbps=1000), data))
+
+    def test_a_real_encode_keeps_the_camera_tags(self):
+        import shutil
+        import subprocess
+        import tempfile
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "a.mp4", Path(tmp) / "b.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30",
+                            "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            "-metadata", "creation_time=2026-11-27T22:42:57Z", "-metadata", "location=+40.3500+018.1700/",
+                            "-metadata", "com.android.model=Pixel 10 Pro XL", "-movflags", "use_metadata_tags",
+                            str(src)], check=True)
+            data = mf.ffprobe_json(src)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map_metadata", "0", "-c:v", "libx264",
+                            *mf.phone_tag_args(data, dst), str(dst)], check=True)
+            tags = mf.ffprobe_json(dst)["format"]["tags"]
+            self.assertEqual(tags["com.android.model"], "Pixel 10 Pro XL")
+            self.assertEqual(tags["location"], "+40.3500+018.1700/")
+            self.assertTrue(tags["creation_time"].startswith("2026-11-27T22:42:57"))
+
     def test_the_maintenance_remuxes_drop_it_too(self):
         for cmd in (mf.build_fixtag_cmd(Path("a.mp4"), Path("b.mp4")),
                     mf.build_fixbitrate_cmd(Path("a.mp4"), Path("b.mp4"), 1000)):

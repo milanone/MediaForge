@@ -184,7 +184,11 @@ Batch-converts a folder of video files to HEVC/AV1. Key pieces:
   rotation and played on its side; encoding stays on QSV. (On gaia's jellyfin-ffmpeg the QSV path keeps the display matrix, so the
   web does not have this.) (3) `ffprobe_json()` swaps width/height for 90/270 (`dimensioni_come_visualizzate()`), because a 720p
   cap gave 406x720 instead of 720x1280. Checked on the real file: all three decode paths, both fix-tag remuxes, no cap and 720p.
-  Not checked: the web with a rotated source in software decoding (it still uses the stored size there)
+  Not checked: the web with a rotated source in software decoding (it still uses the stored size there). (4) Camera tags
+  (`com.android.*`, `com.apple.quicktime.*`) are dropped by ffmpeg when it writes mp4/mov: `phone_tag_args()` adds
+  `-movflags use_metadata_tags` for such sources (encode and subtitle post-mux; same in the web). Date and GPS survive either
+  way. Not covered: the desktop fix-tag / chapters remuxes. The `mett` data track itself (mime `application/meta`, binary
+  per-frame camera data, content not decoded) cannot be kept
 - `converti_file()` / `worker()` — runs conversion in a background thread, streaming log lines
   back to the UI via a `queue.Queue`
 - `esegui_ffmpeg_con_watchdog()` — runs one ffmpeg attempt and detects a STALL (`time=` in the

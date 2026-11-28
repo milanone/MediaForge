@@ -1209,6 +1209,16 @@ def hwaccel_output_format(video: dict) -> str:
     return "p010le" if "10le" in pix_fmt or "10be" in pix_fmt else "nv12"
 
 
+def phone_tag_args(data: dict, dst: Path) -> list:
+    """`-movflags use_metadata_tags` when the source carries camera tags (com.android.manufacturer / model /
+    capture.fps, com.apple.quicktime.*) and the output is mp4/mov: ffmpeg otherwise drops every non-standard tag when it
+    writes those containers (mkv keeps them anyway). Date and GPS position are kept either way. Same rule as the web."""
+    tags = (data.get("format") or {}).get("tags") or {}
+    if Path(dst).suffix.lower() in (".mp4", ".mov") and any(k.lower().startswith("com.") for k in tags):
+        return ["-movflags", "use_metadata_tags"]
+    return []
+
+
 def build_ffmpeg_cmd(src: Path, dst: Path, opts: dict, data: dict, warnings: list = None,
                       hwaccel_decode: bool = True) -> list:
     """warnings, se passata, viene riempita con eventuali avvisi da mostrare
@@ -1302,6 +1312,8 @@ def build_ffmpeg_cmd(src: Path, dst: Path, opts: dict, data: dict, warnings: lis
         warnings.append("Data track (camera metadata) not copied: ffmpeg cannot write it to the output file.")
 
     cmd += ["-map_metadata", "0"]
+    if opts.get("pass_num") != 1:           # pass 1 writes no file
+        cmd += phone_tag_args(data, dst)
 
     if usa_gpu:
         # d3d11 frames must be mapped to QSV first; direct QSV frames already are
@@ -1523,6 +1535,7 @@ def build_postmux_sottotitoli_cmd(encoded_path: Path, src: Path, src_data: dict,
                         "ASS/SSA, mantiene testo e timing).")
         cmd += ["-c:s", sub_codec]
 
+    cmd += phone_tag_args(src_data, dst)       # this remux would otherwise drop the camera tags again
     cmd.append(str(dst))
     return cmd
 

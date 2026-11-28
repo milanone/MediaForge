@@ -57,7 +57,8 @@ control the playback side, not a safe default otherwise.
   software and only then pull the frames back to system memory. If hardware decoding fails on a
   specific file, the app retries it automatically with software decoding
 - Phone videos: camera data tracks (e.g. the Pixel's `mett`) are left out, since ffmpeg cannot write them; a rotated (portrait)
-  video is decoded in software so that the output is upright, and the resolution cap uses the size as it is seen
+  video is decoded in software so that the output is upright, and the resolution cap uses the size as it is seen. The camera
+  tags (make, model, capture fps) are kept in mp4/mov outputs, along with date and position
 - "Stop and keep file" closes the current encode cleanly and keeps the playable partial file
   (the regular "Interrompi" button discards it)
 - The same frame-rate measurement runs by itself when a single file is selected, in a thread. Repeated frames in a whole ratio
