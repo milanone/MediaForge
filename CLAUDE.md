@@ -178,7 +178,8 @@ Batch-converts a folder of video files to HEVC/AV1. Key pieces:
   (warning + button set the limit to 24/1). `_mostra_stream()` also sets the output format to the source's own
   (`contenitore_predefinito()`; AVI sources get mkv: HEVC/AV1 do not go into AVI)
 - Phone videos (found 2026-11-28 on a Pixel 10 Pro XL clip, HEVC 10 bit HLG, portrait). (1) Data tracks (`mett`, codec unknown)
-  are never mapped (`build_ffmpeg_cmd`: skipped from `stream_map`, `-map -0:d` in batch and in the fix-tag / chapters remuxes; the
+  are never mapped, and the user is told with an `InfoNote` (grey ℹ, not an orange ⚠: it was taken for an error)
+  (`build_ffmpeg_cmd`: skipped from `stream_map`, `-map -0:d` in batch and in the fix-tag / chapters remuxes; the
   checkbox is shown disabled, "not copied"): ffmpeg cannot write them and the whole job failed at the header. (2) A rotated source
   (`rotazione_video()`) is decoded in software: with `-hwaccel qsv` or `d3d11va` on this Windows ffmpeg the output lost the
   rotation and played on its side; encoding stays on QSV. (On gaia's jellyfin-ffmpeg the QSV path keeps the display matrix, so the

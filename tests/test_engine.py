@@ -307,7 +307,10 @@ class PhoneVideo(unittest.TestCase):
         self.assertIn("0:0", cmd)
         self.assertIn("0:1", cmd)
         self.assertNotIn("0:2", cmd)
-        self.assertTrue(any("Data track" in w for w in warnings))
+        note = next(w for w in warnings if "camera data track" in w)
+        self.assertIsInstance(note, mf.InfoNote)                      # information, not a warning
+        self.assertTrue(mf.message_line(note).startswith("ℹ "))
+        self.assertTrue(mf.message_line("x").startswith("⚠ "))
         batch, _ = self.command(stream_map=None)
         self.assertEqual(batch[batch.index("-0:d") - 1], "-map")
 

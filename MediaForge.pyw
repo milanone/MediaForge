@@ -1209,6 +1209,14 @@ def hwaccel_output_format(video: dict) -> str:
     return "p010le" if "10le" in pix_fmt or "10be" in pix_fmt else "nv12"
 
 
+class InfoNote(str):
+    """A message in a `warnings` list that is information, not a problem: shown with ℹ in grey instead of ⚠ in orange."""
+
+
+def message_line(message: str) -> str:
+    return f"ℹ {message}" if isinstance(message, InfoNote) else f"⚠ {message}"
+
+
 def phone_tag_args(data: dict, dst: Path) -> list:
     """`-movflags use_metadata_tags` when the source carries camera tags (com.android.manufacturer / model /
     capture.fps, com.apple.quicktime.*) and the output is mp4/mov: ffmpeg otherwise drops every non-standard tag when it
@@ -1309,7 +1317,8 @@ def build_ffmpeg_cmd(src: Path, dst: Path, opts: dict, data: dict, warnings: lis
         if escludi_subs:
             cmd += ["-map", "-0:s"]  # esclude tutti i sottotitoli
     if ci_sono_dati and warnings is not None:
-        warnings.append("Data track (camera metadata) not copied: ffmpeg cannot write it to the output file.")
+        warnings.append(InfoNote("The camera data track is not included in the output (ffmpeg cannot write it): "
+                                 "video, audio and file tags are not affected."))
 
     cmd += ["-map_metadata", "0"]
     if opts.get("pass_num") != 1:           # pass 1 writes no file
@@ -2130,7 +2139,7 @@ def converti_file(src: Path, opts: dict, log_q: queue.Queue, stop_ev: threading.
             if hwaccel:
                 log_q.put(("detail", f"  GPU decoding: {hwaccel}"))
             for w in warnings:
-                log_q.put(("warning", f"  ⚠ {w}"))
+                log_q.put(("detail" if isinstance(w, InfoNote) else "warning", f"  {message_line(w)}"))
             log_q.put(("cmd", "  $ " + " ".join(cmd)))
 
             live = opts.get("live")
@@ -4418,7 +4427,9 @@ class App(_BaseTk):
 
     def _mostra_avviso_cmd(self, testi):
         if testi:
-            self._lbl_cmd_warning.configure(text="\n".join(f"⚠ {t}" for t in testi))
+            solo_note = all(isinstance(t, InfoNote) for t in testi)
+            self._lbl_cmd_warning.configure(text="\n".join(message_line(t) for t in testi),
+                                            foreground="#555555" if solo_note else "#cc6600")
             self._lbl_cmd_warning.pack(fill="x", padx=5, pady=(0, 4))
         else:
             self._lbl_cmd_warning.pack_forget()
