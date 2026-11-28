@@ -177,6 +177,14 @@ Batch-converts a folder of video files to HEVC/AV1. Key pieces:
   is dropped by `_fps_auto_token`; results are kept per file in `_fps_auto_cache`. Tried in the real app on a 24 fps clip stored at 30
   (warning + button set the limit to 24/1). `_mostra_stream()` also sets the output format to the source's own
   (`contenitore_predefinito()`; AVI sources get mkv: HEVC/AV1 do not go into AVI)
+- Phone videos (found 2026-11-28 on a Pixel 10 Pro XL clip, HEVC 10 bit HLG, portrait). (1) Data tracks (`mett`, codec unknown)
+  are never mapped (`build_ffmpeg_cmd`: skipped from `stream_map`, `-map -0:d` in batch and in the fix-tag / chapters remuxes; the
+  checkbox is shown disabled, "not copied"): ffmpeg cannot write them and the whole job failed at the header. (2) A rotated source
+  (`rotazione_video()`) is decoded in software: with `-hwaccel qsv` or `d3d11va` on this Windows ffmpeg the output lost the
+  rotation and played on its side; encoding stays on QSV. (On gaia's jellyfin-ffmpeg the QSV path keeps the display matrix, so the
+  web does not have this.) (3) `ffprobe_json()` swaps width/height for 90/270 (`dimensioni_come_visualizzate()`), because a 720p
+  cap gave 406x720 instead of 720x1280. Checked on the real file: all three decode paths, both fix-tag remuxes, no cap and 720p.
+  Not checked: the web with a rotated source in software decoding (it still uses the stored size there)
 - `converti_file()` / `worker()` — runs conversion in a background thread, streaming log lines
   back to the UI via a `queue.Queue`
 - `esegui_ffmpeg_con_watchdog()` — runs one ffmpeg attempt and detects a STALL (`time=` in the

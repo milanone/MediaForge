@@ -883,9 +883,20 @@ def ffprobe_json(path: Path) -> dict:
                            encoding="utf-8", errors="replace",
                            stdin=subprocess.DEVNULL,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return json.loads(r.stdout)
+        return dimensioni_come_visualizzate(json.loads(r.stdout))
     except Exception:
         return {}
+
+
+def dimensioni_come_visualizzate(data: dict) -> dict:
+    """For a video rotated by 90 or 270 degrees, swaps width and height so that they are those of the picture as it is
+    seen (and as ffmpeg hands it to the filters, having rotated it): a portrait phone video is 1080x1920, not the
+    stored 1920x1080. Without this a 720p cap gave 406x720 instead of 720x1280. The side data stays, so
+    rotazione_video still reports the rotation."""
+    for s in data.get("streams") or []:
+        if s.get("codec_type") == "video" and rotazione_video(s) in (90, 270) and s.get("width") and s.get("height"):
+            s["width"], s["height"] = s["height"], s["width"]
+    return data
 
 
 def get_creation_time(data: dict):
@@ -1140,13 +1151,29 @@ HW_DECODE_CODECS = {"h264", "hevc", "av1", "vp9", "mpeg2video", "vc1"}
 HW_DECODE_PIXFMTS = {"yuv420p", "yuvj420p", "yuv420p10le", "nv12", "p010le"}
 
 
+def rotazione_video(video) -> int:
+    """Rotation the player applies to the picture (0, 90, 180, 270), from the display matrix of the stream. Phones
+    store a portrait video as landscape frames plus this rotation."""
+    for sd in (video or {}).get("side_data_list") or []:
+        if "rotation" in sd:
+            try:
+                return int(float(sd["rotation"])) % 360
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
 def sorgente_decodificabile_hw(video) -> bool:
     """True se codec e pixel format dello stream video sono decodificabili
-    dalla GPU (vedi HW_DECODE_CODECS); senza info sulla sorgente, True."""
+    dalla GPU (vedi HW_DECODE_CODECS); senza info sulla sorgente, True.
+    A rotated source (phone video) is NOT: with the frames kept on the GPU ffmpeg neither rotates them nor keeps the
+    rotation, and the output plays on its side (seen on a Pixel video, qsv and d3d11va). Software decoding rotates the
+    frames correctly; the encoding stays on the GPU."""
     if not video:
         return True
     return (video.get("codec_name") in HW_DECODE_CODECS
-            and video.get("pix_fmt") in HW_DECODE_PIXFMTS)
+            and video.get("pix_fmt") in HW_DECODE_PIXFMTS
+            and rotazione_video(video) == 0)
 
 
 def usa_hwaccel_decode(vcodec: str, video: dict = None) -> bool:
@@ -1251,9 +1278,15 @@ def build_ffmpeg_cmd(src: Path, dst: Path, opts: dict, data: dict, warnings: lis
     # vanno esclusi anche qui dalla codifica principale, come "no" — vengono
     # aggiunti dopo con un remux separato, non durante questo passaggio.
     escludi_subs = subs in ("no", "mux")
+    # Data tracks (phone camera metadata such as the Pixel's "mett", codec unknown) are never mapped: ffmpeg cannot
+    # write them and the whole encode fails at the header ("Could not find tag for codec none"). Same choice as the
+    # Mux tab (build_mux_cmd) and as the web, which maps only video, audio and subtitles.
+    ci_sono_dati = any(s.get("codec_type") == "data" for s in streams)
     if opts.get("stream_map"):
         # Modalità file singolo: stream selezionati manualmente
         for idx in opts["stream_map"]:
+            if idx < len(streams) and streams[idx].get("codec_type") == "data":
+                continue
             # Se sottotitoli esclusi, salta gli stream subtitle
             if escludi_subs and idx < len(streams) and streams[idx].get("codec_type") == "subtitle":
                 continue
@@ -1261,8 +1294,12 @@ def build_ffmpeg_cmd(src: Path, dst: Path, opts: dict, data: dict, warnings: lis
     else:
         # Batch: tutti gli stream
         cmd += ["-map", "0"]
+        if ci_sono_dati:
+            cmd += ["-map", "-0:d"]
         if escludi_subs:
             cmd += ["-map", "-0:s"]  # esclude tutti i sottotitoli
+    if ci_sono_dati and warnings is not None:
+        warnings.append("Data track (camera metadata) not copied: ffmpeg cannot write it to the output file.")
 
     cmd += ["-map_metadata", "0"]
 
@@ -1495,7 +1532,7 @@ def build_fixtag_cmd(src: Path, dst: Path) -> list:
     (ffmpeg scrive 'hev1', QuickTime/iOS/macOS richiedono 'hvc1'): tutti gli
     stream audio/video/sottotitoli e i metadati vengono copiati inalterati,
     nessuna ricodifica (vedi fix_hvc1_tag per il resto: data file preservata)."""
-    return ["ffmpeg", "-y", "-i", str(src), "-map", "0", "-map_metadata", "0",
+    return ["ffmpeg", "-y", "-i", str(src), "-map", "0", "-map", "-0:d", "-map_metadata", "0",   # -0:d: see build_ffmpeg_cmd
             "-c", "copy", "-tag:v", "hvc1", str(dst)]
 
 
@@ -1512,7 +1549,7 @@ def build_fixbitrate_cmd(src: Path, dst: Path, bitrate_video: int) -> list:
     corretto MediaInfo/mkvmerge tornerebbero comunque a calcolare il bitrate
     da NUMBER_OF_BYTES/DURATION stantii (stesso bug di build_ffmpeg_cmd)."""
     valore = str(bitrate_video) if bitrate_video else ""
-    cmd = ["ffmpeg", "-y", "-i", str(src), "-map", "0", "-map_metadata", "0", "-c", "copy",
+    cmd = ["ffmpeg", "-y", "-i", str(src), "-map", "0", "-map", "-0:d", "-map_metadata", "0", "-c", "copy",
            "-metadata:s:v:0", f"BPS={valore}", "-metadata:s:v:0", f"BPS-eng={valore}"]
     for tag in STATS_TAGS_MKV:
         if tag not in ("BPS", "BPS-eng"):
@@ -2060,9 +2097,10 @@ def converti_file(src: Path, opts: dict, log_q: queue.Queue, stop_ev: threading.
     hwaccel = hw_chain.pop(0) if hw_chain else None  # current GPU decoding method, None = software
     if (not hwaccel and usa_hwaccel_decode(opts.get("vcodec"))
             and video_src is not None and opts.get("gpu_decode", True)):
-        log_q.put(("detail", f"  Decodifica GPU saltata: sorgente non supportata "
-                   f"({video_src.get('codec_name')}, {video_src.get('pix_fmt')}), "
-                   "decodifica software."))
+        giro = rotazione_video(video_src)
+        log_q.put(("detail", f"  Rotated video ({giro}°): software decoding, which rotates the picture correctly." if giro
+                   else f"  Decodifica GPU saltata: sorgente non supportata "
+                        f"({video_src.get('codec_name')}, {video_src.get('pix_fmt')}), decodifica software."))
 
     while True:
         # dst_encode è il bersaglio REALE di questo tentativo di codifica:
@@ -2801,7 +2839,7 @@ def build_capitoli_cmd(src: Path, meta_path: Path, dst: Path) -> list:
     secondo input (-map_chapters 1) — verificato che questo non tocca gli
     altri metadati del file (titolo, tag, ecc.), solo i capitoli."""
     return ["ffmpeg", "-y", "-i", str(src), "-i", str(meta_path),
-            "-map", "0", "-map_metadata", "0", "-map_chapters", "1",
+            "-map", "0", "-map", "-0:d", "-map_metadata", "0", "-map_chapters", "1",
             "-c", "copy", str(dst)]
 
 
@@ -4488,10 +4526,11 @@ class App(_BaseTk):
 
         for i, s in enumerate(streams):
             label = descrivi_stream(i, s, bitrate_video=bitrate_video)
-            var = tk.BooleanVar(value=True)
+            dati = s.get("codec_type") == "data"     # never copied, see build_ffmpeg_cmd
+            var = tk.BooleanVar(value=not dati)
             self._stream_vars.append(var)
-            ttk.Checkbutton(self._frm_streams_inner, text=label, variable=var,
-                            command=self._aggiorna_anteprima).grid(
+            ttk.Checkbutton(self._frm_streams_inner, text=label + ("  (not copied)" if dati else ""), variable=var,
+                            command=self._aggiorna_anteprima, state="disabled" if dati else "normal").grid(
                 row=i + 2, column=0, sticky="w", padx=10, pady=1)
 
         # Mostra il frame

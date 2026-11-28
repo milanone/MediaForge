@@ -285,6 +285,54 @@ class BitrateOverTime(unittest.TestCase):
             self.assertEqual(q.get_nowait()[0], "detail")
 
 
+class PhoneVideo(unittest.TestCase):
+    """A phone clip (Pixel): portrait stored as landscape frames + rotation, and a data track ffmpeg cannot write."""
+
+    def data(self):
+        return {"streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le", "width": 1920,
+             "height": 1080, "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"},
+            {"index": 2, "codec_type": "data", "codec_tag_string": "mett"}]}
+
+    def command(self, **extra):
+        opts = dict({"mode": "video", "output_ext": "mp4", "vcodec": "hevc_qsv", "quality": 22, "look_ahead": True,
+                     "audio": "copy", "subs": "copy", "stream_map": [0, 1, 2]}, **extra)
+        warnings = []
+        data = mf.dimensioni_come_visualizzate(self.data())
+        return mf.build_ffmpeg_cmd(Path("a.mp4"), Path("b.mp4"), opts, data, warnings), warnings
+
+    def test_the_data_track_is_never_mapped(self):
+        cmd, warnings = self.command()
+        self.assertIn("0:0", cmd)
+        self.assertIn("0:1", cmd)
+        self.assertNotIn("0:2", cmd)
+        self.assertTrue(any("Data track" in w for w in warnings))
+        batch, _ = self.command(stream_map=None)
+        self.assertEqual(batch[batch.index("-0:d") - 1], "-map")
+
+    def test_the_maintenance_remuxes_drop_it_too(self):
+        for cmd in (mf.build_fixtag_cmd(Path("a.mp4"), Path("b.mp4")),
+                    mf.build_fixbitrate_cmd(Path("a.mp4"), Path("b.mp4"), 1000)):
+            self.assertIn("-0:d", cmd)
+
+    def test_rotation_is_read_and_the_size_is_the_one_seen(self):
+        v = self.data()["streams"][0]
+        self.assertEqual(mf.rotazione_video(v), 270)
+        self.assertEqual(mf.rotazione_video({"width": 1, "height": 2}), 0)
+        v = mf.dimensioni_come_visualizzate(self.data())["streams"][0]
+        self.assertEqual((v["width"], v["height"]), (1080, 1920))
+        self.assertEqual(mf.risoluzione_effettiva(v["width"], v["height"], 720), (720, 1280))
+
+    def test_a_rotated_source_is_decoded_in_software(self):
+        """With the frames on the GPU the output lost the rotation and played on its side."""
+        v = self.data()["streams"][0]
+        self.assertFalse(mf.sorgente_decodificabile_hw(v))
+        self.assertTrue(mf.sorgente_decodificabile_hw(dict(v, side_data_list=[])))
+        cmd, _ = self.command()
+        self.assertNotIn("-hwaccel", cmd)
+
+
 class DefaultContainer(unittest.TestCase):
     def test_same_as_the_source_when_possible(self):
         for name, want in {"a.mkv": "mkv", "a.MKV": "mkv", "a.mp4": "mp4", "a.m4v": "mp4", "a.mov": "mp4",
