@@ -3053,6 +3053,33 @@ def extract_worker(estrazioni: list, log_q: queue.Queue, stop_ev: threading.Even
 # GUI
 # ---------------------------------------------------------------------------
 
+def enable_text_copy(root) -> "tk.Menu":
+    """Right-click -> "Copy text" on every label and check button of the application (all windows, class bindings): Tk
+    labels cannot be selected with the mouse, and warnings and results must be easy to pass on. The log and the command
+    fields are selectable on their own, and the system message boxes copy with Ctrl+C."""
+    menu = tk.Menu(root, tearoff=0)
+
+    def popup(event):
+        widget = event.widget
+        if not isinstance(widget, tk.Misc):
+            return
+        variable = str(widget.cget("textvariable"))
+        text = str(widget.getvar(variable) if variable else widget.cget("text"))
+        if not text.strip():
+            return
+        menu.delete(0, "end")
+        menu.add_command(label="Copy text", command=lambda: (root.clipboard_clear(), root.clipboard_append(text)))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    right_click = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
+    for cls in ("TLabel", "Label", "TCheckbutton"):
+        root.bind_class(cls, right_click, popup, add="+")
+    return menu
+
+
 class Tooltip:
     """Help balloon che appare vicino al widget dopo una breve sosta del mouse."""
 
@@ -3429,6 +3456,7 @@ class App(_BaseTk):
 
         self._build_scroll_container()
         self._build_ui()
+        self._copy_menu = enable_text_copy(self)   # right-click -> "Copy text" on any on-screen text
         self._bind_traces()
         self._toggle_vcodec()   # sincronizza stato widget con l'encoder iniziale
         self._cerca_file()      # popola subito con la cartella corrente, senza dover premere nulla

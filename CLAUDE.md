@@ -224,6 +224,12 @@ Chapter list editing, with import/export in OGM chapter format (`formatta_capito
 `mkvpropedit` (fast, no remux — `usa_mkvpropedit_per()`) or a full ffmpeg remux fallback
 (`build_capitoli_cmd()`) when it isn't. Driven by `genera_capitoli()`/`capitoli_worker()`.
 
+### Copyable texts
+
+`enable_text_copy()` (called once in `App.__init__`) binds right-click -> "Copy text" on the classes `TLabel`, `Label` and
+`TCheckbutton`, so every window is covered: the author must be able to pass on any warning or result. New on-screen
+information should be a label (covered by itself) or a selectable widget, never text drawn only on a canvas.
+
 ### Log panel
 
 Shared by all three tabs (`_poll_log()` drains each tab's `queue.Queue`). Progress lines
