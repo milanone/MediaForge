@@ -77,7 +77,9 @@ control the playback side, not a safe default otherwise.
   the HEVC tag some players need for HEVC-in-MP4, and fix a stale/wrong bitrate tag
 - Audio-only mode for extracting/transcoding just the audio track
 - **Mux**: combine or replace tracks across files without re-encoding, add external audio/
-  subtitle tracks, edit track titles, extract a single track back out to its own file
+  subtitle tracks, edit track titles, extract a single track back out to its own file. Also changes
+  the container only (e.g. WebM with VP9/AV1 to mp4), with a warning for VP8 video or Vorbis audio
+  in mp4
 - **Chapters**: edit a chapter list, import/export in OGM chapter format, apply via
   `mkvpropedit` when available (fast, no remux) or a full ffmpeg remux otherwise
 

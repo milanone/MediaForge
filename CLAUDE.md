@@ -220,6 +220,9 @@ Combine/replace tracks across files without re-encoding: `build_mux_cmd()`, `_mu
 (loads a source file's tracks), `_mux_aggiungi_tracce()` (adds external audio/subtitle files),
 per-track title editing, `_mux_estrai()` / `build_extract_cmd()` (extract a single track back out
 to its own file, e.g. pulling out an audio track). Executed via `esegui_mux()`/`mux_worker()`.
+With mp4 output `build_mux_cmd()` warns (without blocking) about VP8 video (ffmpeg refuses to write the header; checked
+on a synthetic clip, VP9 + Opus copied fine) and Vorbis audio (written, but poorly supported by players: general
+knowledge, not tested here).
 
 ### Tab: Capitoli (Chapters)
 

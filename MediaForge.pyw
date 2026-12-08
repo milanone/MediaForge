@@ -1703,6 +1703,23 @@ def build_mux_cmd(src: Path, src_data: dict, stream_map: list,
         if video and video.get("codec_name") == "hevc":
             cmd += ["-tag:v", "hvc1"]
 
+        # Tipico di un WebM rimesso in mp4. Avvisi soltanto: VP8 fa fallire ffmpeg
+        # all'intestazione, Vorbis invece viene scritto ma spesso non si sente.
+        if warnings is not None:
+            if video and video.get("codec_name") == "vp8":
+                warnings.append(
+                    "Video VP8 non accettato dal contenitore mp4: il mux fallirà. "
+                    "Scegliere mkv, oppure ricodificare il video nella scheda Codifica.")
+            codec_audio = [streams[i].get("codec_name") for i in stream_map
+                           if streams[i].get("codec_type") == "audio"]
+            codec_audio += [s.get("codec_name") for t in extra_tracks
+                            for s in extra_probes.get(str(t["path"]), {}).get("streams", [])
+                            if s.get("codec_type") == "audio"]
+            if "vorbis" in codec_audio:
+                warnings.append(
+                    "Audio Vorbis in mp4: molti lettori non lo riproducono. Scegliere mkv, "
+                    "oppure convertire l'audio in AAC nella scheda Codifica (video in copia).")
+
         incompatibili = set()
         for idx in stream_map:
             if idx < len(streams) and streams[idx].get("codec_type") == "subtitle":

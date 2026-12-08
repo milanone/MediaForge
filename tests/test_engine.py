@@ -378,6 +378,25 @@ class DefaultContainer(unittest.TestCase):
             self.assertEqual(mf.contenitore_predefinito(Path("C:/x") / name), want, name)
 
 
+class WebmToMp4Warnings(unittest.TestCase):
+    def warnings(self, vcodec, acodec, ext="mp4", keep=(0, 1)):
+        data = {"streams": [{"codec_type": "video", "codec_name": vcodec},
+                            {"codec_type": "audio", "codec_name": acodec}]}
+        out = []
+        mf.build_mux_cmd(Path("a.webm"), data, list(keep), [], {}, ext, Path("a_mux." + ext), out)
+        return " ".join(out)
+
+    def test_vp8_and_vorbis_are_reported_for_mp4_only(self):
+        text = self.warnings("vp8", "vorbis")
+        self.assertIn("VP8", text)
+        self.assertIn("Vorbis", text)
+        self.assertEqual(self.warnings("vp8", "vorbis", ext="mkv"), "")
+
+    def test_nothing_for_vp9_opus_or_a_dropped_track(self):
+        self.assertEqual(self.warnings("vp9", "opus"), "")
+        self.assertNotIn("Vorbis", self.warnings("vp9", "vorbis", keep=(0,)))
+
+
 class FpsVerdict(unittest.TestCase):
     """classifica_fps: what the automatic check on selection tells (same rules as the "Check original FPS" dialog)."""
 
